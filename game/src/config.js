@@ -1,147 +1,161 @@
-// NEON VELOCITY — every tuning number and colour in one place.
-// The playfield is a fixed 1280x720 logical area; the renderer scales it to
-// the window, so no rule below depends on the screen size.
+// NEON VELOCITY — every number the game runs on, in one place. The world,
+// the track builder and the renderer only read these values; nothing here
+// touches the DOM, the network or the clock, so the headless probe can
+// import this file under plain Node and drive the same race.
+
+// Where best lap times live in localStorage: one JSON object, keyed by
+// track id, holding seconds as numbers.
+export const BEST_KEY = 'neon-velocity-best-times';
+
+// The playfield the renderer draws into, in pixels. The canvas is scaled
+// to fit the window, so this is the game's own coordinate system.
 export const VIEW = { width: 1280, height: 720 };
 
-// Pseudo-3D road geometry. One segment is 200 world units long; the camera
-// sits cameraHeight above the road, playerZ ahead of the camera.
-export const ROAD = {
-  segmentLength: 200,
-  roadWidth: 2200,
-  cameraHeight: 1080,
-  cameraDepth: 0.84,
-  drawDistance: 180,
-  rumbleLength: 3,
-  lanes: 3,
-  fogDensity: 5,
+// The race advances in fixed steps of this many seconds. The main loop
+// runs several steps in a slow frame and none in a fast one.
+export const STEP = 1 / 60;
+
+// Typefaces: the workhorse for HUD labels, and the heavy display face for
+// the big numbers — lap, position, speed, countdown.
+export const FONT = `'Trebuchet MS', Verdana, sans-serif`;
+export const FONT_DISPLAY = `'Arial Black', 'Trebuchet MS', sans-serif`;
+
+// HUD and panel colours. The tracks bring their own sky and road colours.
+export const PALETTE = {
+  text: '#f2ede4',
+  muted: '#9aa3b2',
+  gold: '#ffd166',
+  hudShadow: 'rgba(3, 6, 18, 0.55)',
+  boost: '#00e5ff',
+  panel: 'rgba(8, 12, 28, 0.92)',
+  panelEdge: 'rgba(55, 230, 255, 0.45)',
+  good: '#34c759',
 };
 
+// The player car. Speeds are world units per second; the HUD reads about
+// 320 km/h at maxSpeed. Off the road the car is dragged down to a 45%
+// crawl but never to a stop, so it can always drive back.
 export const CAR = {
-  // World units: the player's lateral position is measured in road half-widths.
-  width: 0.42,
-  length: 0.9,
   maxSpeed: 12000,
   accel: 6200,
   brake: 15000,
-  decel: 2600,
+  decel: 4200,
   offRoadDecel: 7200,
-  offRoadLimit: 1.25,
-  steer: 2.6,
-  centrifugal: 0.32,
-  boostMultiplier: 1.35,
+  boostMultiplier: 1.45,
   boostSeconds: 2.2,
+  steer: 2.2,
+  centrifugal: 0.3,
+  offRoadLimit: 1.15,
+  width: 0.42,
+  bumpSlow: 0.72,
   maxNitro: 3,
-  bumpSlow: 0.55,
 };
 
+// The race format. The countdown is 2 seconds of beeps: the world adds
+// 0.4 s of grace, so the screen shows 3, 2, 1, GO. Rivals start ahead of
+// the player on the grid, so the player begins 6th and races through them.
 export const RACE = {
-  laps: 3,
   rivals: 5,
-  // Countdown seconds before the lights go green.
-  countdown: 3,
-  // How far ahead of the player the grid starts (world units).
-  gridGap: 5200,
-  gridSpacing: 2600,
+  laps: 3,
+  countdown: 2,
+  gridGap: 600,
+  gridSpacing: 600,
 };
 
-export const STEP = 1 / 60;
+// The road the renderer projects. One segment is 200 world units long;
+// the camera sits 1000 units above the road and looks ahead with a depth
+// of 0.84; 300 segments are drawn, and the fog closes in over that range.
+export const ROAD = {
+  segmentLength: 200,
+  rumbleLength: 3,
+  lanes: 3,
+  roadWidth: 2000,
+  cameraHeight: 1000,
+  cameraDepth: 0.84,
+  drawDistance: 300,
+  fogDensity: 5,
+};
 
-export const BEST_KEY = 'neon-velocity.best';
-
-// Three tracks that play differently: gentle sunset sweepers, tight neon-city
-// S-curves, and a steep mountain pass with hard braking zones.
+// The three tracks. A section is [length in segments, curve, hill]: the
+// curve bends the road (positive bends one way), the hill lifts it by
+// hill * 200 world units across the section. Each track also carries its
+// own dusk palette: sky, sun, ground, rumble strips, road, lane paint, fog.
 export const TRACKS = [
   {
     id: 'sunset',
-    name: 'SUNSET STRIP',
-    tag: 'Gentle sweepers · sunset coast',
+    name: 'Sunset Strip',
+    tag: 'Coastal cruise at dusk',
     difficulty: 'EASY',
-    skyTop: '#1b0f3a',
-    skyBottom: '#ff7a3c',
-    sun: '#ffd166',
-    groundLight: '#3a2b52',
-    groundDark: '#33254a',
-    roadLight: '#4a4458',
-    roadDark: '#444054',
-    rumbleLight: '#ff5d8f',
-    rumbleDark: '#f5f0e6',
-    lane: '#e8e6f0',
-    fog: '#2a1740',
     sections: [
-      [180, 0, 0], [120, 2, 0], [150, 0, 0], [105, -2, 8], [135, 0, -8],
-      [90, 4, 0], [120, 0, 0], [105, -4, 10], [165, 0, -10], [120, 2, 0],
-      [150, 0, 0], [90, -3, 0], [135, 0, 6], [120, 3, -6], [180, 0, 0],
+      [140, 0, 0], [120, 2, 8], [95, 0, 0], [140, -2, 12],
+      [105, 0, -6], [130, 3, 0], [95, 0, 10], [150, -3, 0],
+      [105, 2, 14], [95, 0, 0], [115, -2, -8], [60, 0, 0],
     ],
+    skyTop: '#241040',
+    skyBottom: '#c94b6d',
+    sun: '#ffb02e',
+    groundLight: '#16281c',
+    groundDark: '#122016',
+    rumbleLight: '#f5f0e6',
+    rumbleDark: '#d23b3b',
+    roadLight: '#3a3f4a',
+    roadDark: '#343945',
+    lane: '#e8e8e8',
+    fog: '#241040',
   },
   {
     id: 'neoncity',
-    name: 'NEON CITY',
-    tag: 'Tight S-curves · downtown night',
+    name: 'Neon City',
+    tag: 'Downtown lights, tight turns',
     difficulty: 'MEDIUM',
+    sections: [
+      [115, 0, 0], [130, 3, 6], [80, 0, 0], [140, -4, 10],
+      [95, 0, -4], [150, 4, 0], [105, -2, 8], [130, 5, 0],
+      [80, 0, 12], [140, -5, 0], [105, 2, -6], [130, -3, 0], [70, 0, 0],
+    ],
     skyTop: '#050514',
-    skyBottom: '#0e2a4a',
+    skyBottom: '#123a6b',
     sun: '#37e6ff',
-    groundLight: '#101827',
-    groundDark: '#0c1420',
-    roadLight: '#3c3f4d',
-    roadDark: '#383b48',
+    groundLight: '#0e1626',
+    groundDark: '#0b1220',
     rumbleLight: '#37e6ff',
     rumbleDark: '#ff2e88',
-    lane: '#9be8ff',
-    fog: '#081120',
-    sections: [
-      [135, 0, 0], [90, 3, 0], [75, -4, 0], [105, 0, 6], [75, 5, 0],
-      [90, -5, -6], [120, 0, 0], [75, 4, 8], [75, -3, 0], [105, 0, -8],
-      [90, 6, 0], [75, -6, 0], [135, 0, 0], [90, 3, 6], [150, 0, -6],
-    ],
+    roadLight: '#2c3140',
+    roadDark: '#272c39',
+    lane: '#37e6ff',
+    fog: '#050514',
   },
   {
     id: 'volcano',
-    name: 'VOLCANO PASS',
-    tag: 'Hairpins + hills · brake late, win big',
+    name: 'Volcano Pass',
+    tag: 'Hairpins over lava',
     difficulty: 'HARD',
-    skyTop: '#14060a',
-    skyBottom: '#5a1620',
-    sun: '#ff4d2e',
-    groundLight: '#241016',
-    groundDark: '#1d0d12',
-    roadLight: '#453a40',
-    roadDark: '#3f343a',
-    rumbleLight: '#ffb02e',
-    rumbleDark: '#e8e2d4',
-    lane: '#ffd9a0',
-    fog: '#200a10',
     sections: [
-      [120, 0, 0], [75, 4, 12], [60, -6, 0], [90, 0, -14], [68, 6, 0],
-      [60, -6, 14], [105, 0, 0], [68, 5, -10], [68, -5, 10], [90, 0, 0],
-      [60, 6, 0], [60, -6, -12], [120, 0, 12], [75, 4, 0], [135, 0, 0],
+      [105, 0, 0], [120, 4, 10], [80, 0, 0], [140, -5, 16],
+      [95, 0, -8], [130, 6, 0], [80, 0, 12], [155, -6, 0],
+      [105, 3, 18], [120, -4, 0], [95, 5, -10], [130, -3, 0], [80, 0, 0],
     ],
+    skyTop: '#160a0a',
+    skyBottom: '#7a1f0d',
+    sun: '#ff4d2e',
+    groundLight: '#241014',
+    groundDark: '#1c0d10',
+    rumbleLight: '#ffb02e',
+    rumbleDark: '#8c1f28',
+    roadLight: '#33282e',
+    roadDark: '#2c2328',
+    lane: '#ffb02e',
+    fog: '#160a0a',
   },
 ];
 
-// The five rivals: distinct silhouettes, colours and pace. Base pace is a
-// fraction of the player's top speed; the world rubber-bands around it.
+// The five rivals. Pace is a fraction of the player's top speed; the
+// rubber band in the world closes the gap either way, so the field stays
+// close for a whole race instead of spreading out.
 export const RIVALS = [
-  { name: 'VEX', color: '#ff3b30', roof: '#7a1010', pace: 0.92, aggression: 0.9 },
-  { name: 'NOVA', color: '#ffcc00', roof: '#7a5c00', pace: 0.90, aggression: 0.7 },
-  { name: 'ORION', color: '#34c759', roof: '#0f5c28', pace: 0.88, aggression: 0.8 },
-  { name: 'LYRA', color: '#bf5af2', roof: '#4a1a6e', pace: 0.86, aggression: 0.6 },
-  { name: 'JOLT', color: '#ff9500', roof: '#6e3f00', pace: 0.84, aggression: 0.75 },
+  { name: 'VEX', color: '#ff2e88', roof: '#4d0f2e', pace: 0.94 },
+  { name: 'NOVA', color: '#ffb02e', roof: '#4d340f', pace: 0.92 },
+  { name: 'ORION', color: '#37e6ff', roof: '#0f3a4d', pace: 0.90 },
+  { name: 'BLAZE', color: '#ff4d2e', roof: '#4d160f', pace: 0.88 },
+  { name: 'GHOST', color: '#b7c1d9', roof: '#2a2f3d', pace: 0.86 },
 ];
-
-export const PLAYER_CAR = { color: '#00e5ff', roof: '#083344', name: 'YOU' };
-
-export const PALETTE = {
-  text: '#f2f5ff',
-  muted: '#9aa3c0',
-  gold: '#ffd166',
-  panel: 'rgba(8, 10, 26, 0.82)',
-  panelEdge: '#2c3554',
-  danger: '#ff3b30',
-  good: '#34c759',
-  boost: '#00e5ff',
-  hudShadow: 'rgba(0, 0, 0, 0.55)',
-};
-
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
-export const FONT_DISPLAY = '"Arial Black", system-ui, sans-serif';
